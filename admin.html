@@ -135,6 +135,7 @@ tr:hover td{background:#f9fafb}
     <div class="card">
       <div class="toolbar">
         <input type="search" id="q" placeholder="搜索设置项…">
+        <select id="filterMod"><option value="__all__">全部模块</option><option value="settings">设置</option><option value="measure">测量项汇总</option><option value="msk">肌骨扫查切面</option></select>
         <select id="filterCat"><option value="__all__">全部分类</option></select>
         <span class="count" id="count"></span>
         <button class="btn btn-primary btn-sm" id="addBtn">＋ 新增</button>
@@ -154,6 +155,7 @@ tr:hover td{background:#f9fafb}
   <div class="sheet">
     <h2 id="editTitle">编辑设置项</h2>
     <div class="sub" id="editSub">中英文两个版本都要填写，搜索时会同时匹配</div>
+    <div><label>所属模块</label><select id="f_mod"><option value="settings">设置 Settings</option><option value="measure">测量项汇总 Measure Items</option><option value="msk">肌骨扫查切面 MSK Views</option></select></div>
     <div class="grid2">
       <div><label>所在页面（中文）</label><input id="f_p_zh" placeholder="常规 › 图像"></div>
       <div><label>Page (English)</label><input id="f_p_en" placeholder="General › Image"></div>
@@ -307,13 +309,22 @@ function rebuildPinyin(it){
   it.p[2]=p[0];it.p[3]=p[1];it.g[2]=g[0];it.g[3]=g[1];it.t[2]=t[0];it.t[3]=t[1];
 }
 function nextId(){var m=0;(DATA.items||[]).forEach(function(it){m=Math.max(m,+it.id||0);});return m+1;}
-function cats(){var s={};(DATA.items||[]).forEach(function(it){s[it.p[0].split(' › ')[0]]=1;});return Object.keys(s);}
+function modOf(it){return it.m||'settings';}
+function cats(){
+  var fm=$('filterMod').value, s={};
+  (DATA.items||[]).forEach(function(it){
+    if(fm!=='__all__'&&modOf(it)!==fm)return;
+    s[it.p[0].split(' › ')[0]]=1;
+  });
+  return Object.keys(s);
+}
 function markDirty(){DIRTY=true;$('saveStatus').textContent=T().pending;$('saveStatus').innerHTML=T().pending+'<span class="pending">!</span>';}
 
 function renderTable(){
   if(!DATA)return;
-  var t=T(),q=$('q').value.trim(), f=$('filterCat').value;
+  var t=T(),q=$('q').value.trim(), f=$('filterCat').value, fm=$('filterMod').value;
   var list=(DATA.items||[]).filter(function(it){
+    if(fm!=='__all__'&&modOf(it)!==fm)return false;
     if(f!=='__all__'&&it.p[0].split(' › ')[0]!==f)return false;
     if(!q)return true;
     var nq=normForSearch(q);
@@ -321,11 +332,12 @@ function renderTable(){
   });
   $('count').textContent=t.count(list.length,(DATA.items||[]).length);
   if(!list.length){$('tbody').innerHTML='<tr><td colspan="5" class="empty">'+t.empty+'</td></tr>';return;}
+  var MODNAME={settings:'设置',measure:'测量项',msk:'肌骨切面'};
   $('tbody').innerHTML=list.map(function(it){
     return '<tr data-id="'+it.id+'">'
       +'<td class="mono">'+esc(it.id)+'</td>'
       +'<td><div><b>'+esc(it.t[0])+'</b> <span style="color:#9aa4b5">/ '+esc(it.t[1])+'</span></div>'
-        +'<div class="path-sm">'+esc(it.p[0])+' › '+esc(it.g[0])+'</div></td>'
+        +'<div class="path-sm"><span class="tag">'+esc(MODNAME[modOf(it)]||'设置')+'</span> '+esc(it.p[0])+' › '+esc(it.g[0])+'</div></td>'
       +'<td><span class="tag">'+esc(it.v[0]||'—')+'</span></td>'
       +'<td><span class="tag p">'+esc(it.c[0]||'—')+'</span></td>'
       +'<td><div class="ops"><button class="btn btn-ghost btn-sm" data-op="edit">'+t.edit+'</button>'
@@ -344,7 +356,9 @@ function openEditor(id){
   EDIT_ID=id;var t=T();
   $('editTitle').textContent=id?t.editTitle:t.addTitle;
   var it=id?(DATA.items||[]).filter(function(x){return +x.id===+id;})[0]:null;
-  var v=it||{p:['','','',''],g:['','','',''],t:['','','',''],v:['',''],c:['',''],n:''};
+  var v=it||{m:'settings',p:['','','',''],g:['','','',''],t:['','','',''],v:['',''],c:['',''],n:''};
+  // 新增时默认沿用当前模块筛选
+  $('f_mod').value=(it&&it.m)||(($('filterMod').value!=='__all__')?$('filterMod').value:'settings');
   $('f_p_zh').value=v.p[0]||'';$('f_p_en').value=v.p[1]||'';
   $('f_g_zh').value=v.g[0]||'';$('f_g_en').value=v.g[1]||'';
   $('f_t_zh').value=v.t[0]||'';$('f_t_en').value=v.t[1]||'';
@@ -359,6 +373,7 @@ function saveEditor(){
   var tzh=$('f_t_zh').value.trim(),ten=$('f_t_en').value.trim();
   if(!tzh&&!ten){toast(t.fillName,true);return;}
   var obj={
+    m: $('f_mod').value,
     p:[ $('f_p_zh').value.trim()||'未分类', $('f_p_en').value.trim()||'Uncategorized','',''],
     g:[ $('f_g_zh').value.trim()||'其他', $('f_g_en').value.trim()||'Other','',''],
     t:[ tzh||ten, ten||tzh,'',''],
@@ -369,7 +384,7 @@ function saveEditor(){
   rebuildPinyin(obj);
   if(EDIT_ID){
     var it=(DATA.items||[]).filter(function(x){return +x.id===+EDIT_ID;})[0];
-    if(it){it.p=obj.p;it.g=obj.g;it.t=obj.t;it.v=obj.v;it.c=obj.c;it.n=obj.n;}
+    if(it){it.m=obj.m;it.p=obj.p;it.g=obj.g;it.t=obj.t;it.v=obj.v;it.c=obj.c;it.n=obj.n;}
   }else{
     obj.id=nextId();
     DATA.items.push(obj);
@@ -421,13 +436,14 @@ $('importFile').addEventListener('change',function(e){
   var r=new FileReader();r.onload=function(){
     try{var d=JSON.parse(r.result);if(!d.items)throw 0;
       if(!confirm(T().confirmImport))return;
-      DATA=d;DATA.items.forEach(rebuildPinyin);DATA.meta=DATA.meta||{};DATA.meta.count=DATA.items.length;
+      DATA=d;DATA.items.forEach(function(it){if(!it.m)it.m='settings';rebuildPinyin(it);});DATA.meta=DATA.meta||{};DATA.meta.count=DATA.items.length;
       markDirty();refreshCatFilter();renderTable();toast(T().imported);
     }catch(err){toast('Invalid JSON',true);}
   };r.readAsText(f);e.target.value='';
 });
 $('q').addEventListener('input',renderTable);
 $('filterCat').addEventListener('change',renderTable);
+$('filterMod').addEventListener('change',function(){refreshCatFilter();renderTable();});
 $('addBtn').addEventListener('click',function(){openEditor(null);});
 $('cancelEdit').addEventListener('click',closeEditor);
 $('saveEdit').addEventListener('click',saveEditor);
